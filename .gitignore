@@ -8,3 +8,7 @@ PCL.Mac.xcodeproj/project.xcworkspace/xcuserdata
 
 # Secrets
 Secrets.xcconfig
+
+# Local build outputs
+.build/
+*.profraw
