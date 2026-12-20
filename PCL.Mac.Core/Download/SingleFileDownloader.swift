@@ -14,6 +14,7 @@ public class SingleFileDownloader {
         url: URL,
         destination: URL,
         replaceMethod: ReplaceMethod = .skip,
+        fallbackURL: URL? = nil,
         progress: ((Double) -> Void)? = nil
     ) async throws {
         // 若文件已存在，且指定了在存在时跳过，直接返回
@@ -22,7 +23,64 @@ public class SingleFileDownloader {
             progress?(1)
             return
         }
-        
+
+        var candidates = [url]
+        if let fallbackURL, fallbackURL != url {
+            candidates.append(fallbackURL)
+        }
+
+        var lastError: Error?
+        for (index, candidate) in candidates.enumerated() {
+            for attempt in 1...3 {
+                try Task.checkCancellation()
+                do {
+                    try await downloadOnce(
+                        task: task,
+                        url: candidate,
+                        destination: destination,
+                        replaceMethod: replaceMethod,
+                        progress: progress
+                    )
+                    return
+                } catch {
+                    if Task.isCancelled || error is CancellationError {
+                        throw error
+                    }
+
+                    lastError = error
+                    warn("下载 \(destination.lastPathComponent) 失败（第 \(attempt)/3 次，\(candidate.host() ?? "未知服务器")）: \(error.localizedDescription)")
+
+                    if attempt < 3 {
+                        await MainActor.run {
+                            task?.currentStagePercentage = 0
+                        }
+                        try await Task.sleep(for: .milliseconds(Int64(attempt) * 500))
+                    }
+                }
+            }
+
+            if index < candidates.count - 1 {
+                warn("\(url.host() ?? "当前下载源") 下载 \(destination.lastPathComponent) 失败，回退到 \(candidates[index + 1].host() ?? "备用源")")
+                await MainActor.run {
+                    task?.currentStagePercentage = 0
+                }
+            }
+        }
+
+        throw lastError ?? MyLocalizedError(reason: "下载失败。")
+    }
+
+    private static func downloadOnce(
+        task: InstallTask?,
+        url: URL,
+        destination: URL,
+        replaceMethod: ReplaceMethod,
+        progress: ((Double) -> Void)?
+    ) async throws {
+        if FileManager.default.fileExists(atPath: destination.path) && replaceMethod == .throw {
+            throw MyLocalizedError(reason: "\(destination.lastPathComponent) 已存在。")
+        }
+
         // 创建请求并设置 User-Agent
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -40,9 +98,17 @@ public class SingleFileDownloader {
         
         // 创建临时文件
         let tempURL = SharedConstants.shared.temperatureURL.appendingPathComponent(UUID().uuidString)
-        FileManager.default.createFile(atPath: tempURL.path, contents: nil)
+        guard FileManager.default.createFile(atPath: tempURL.path, contents: nil) else {
+            throw MyLocalizedError(reason: "无法创建临时下载文件。")
+        }
+        defer {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
         
         let handle = try FileHandle(forWritingTo: tempURL)
+        defer {
+            try? handle.close()
+        }
         
         let expectedLength = response.expectedContentLength
         var received: Int64 = 0
@@ -90,15 +156,18 @@ public class SingleFileDownloader {
             handle.write(Data(buffer))
             buffer.removeAll(keepingCapacity: false)
         }
-        
+
+        try handle.close()
+
+        if expectedLength > 0 && received != expectedLength {
+            throw MyLocalizedError(reason: "下载的文件不完整（已接收 \(received) / \(expectedLength) 字节），请重试。")
+        }
+
         // 移动临时文件到目标位置
         if FileManager.default.fileExists(atPath: destination.path) {
             if replaceMethod == .replace {
                 try FileManager.default.removeItem(at: destination)
-            } else if replaceMethod == .throw {
-                throw MyLocalizedError(reason: "\(destination.lastPathComponent) 已存在。")
             }
-            
         } else {
             try? FileManager.default.createDirectory(at: destination.parent(), withIntermediateDirectories: true)
         }

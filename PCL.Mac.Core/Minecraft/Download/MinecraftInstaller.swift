@@ -37,9 +37,10 @@ public class MinecraftInstaller {
     private static func downloadClientManifest(_ task: MinecraftInstallTask) async throws {
         task.updateStage(.clientJson)
         let url = try DownloadSourceManager.shared.getClientManifestURL(task.minecraftVersion).unwrap("无法获取 \(task.minecraftVersion.displayName) 的 JSON 下载 URL。")
+        let fallbackURL = OfficialDownloadSource.shared.getClientManifestURL(task.minecraftVersion)
         let destination = task.versionURL.appending(path: "\(task.name).json")
         
-        try await SingleFileDownloader.download(task: task, url: url, destination: destination, replaceMethod: .replace)
+        try await SingleFileDownloader.download(task: task, url: url, destination: destination, replaceMethod: .replace, fallbackURL: fallbackURL)
         task.completeOneFile()
         
         if let manifest: ClientManifest = try .parse(url: destination, minecraftDirectory: nil) {
@@ -55,11 +56,13 @@ public class MinecraftInstaller {
     private static func downloadClientJar(_ task: MinecraftInstallTask) async throws {
         task.updateStage(.clientJar)
         let url = try DownloadSourceManager.shared.getClientJARURL(task.minecraftVersion, task.manifest!).unwrap("无法获取 \(task.minecraftVersion.displayName) 的客户端下载 URL。")
+        let fallbackURL = OfficialDownloadSource.shared.getClientJARURL(task.minecraftVersion, task.manifest!)
         
         try await SingleFileDownloader.download(
             task: task,
             url: url,
-            destination: task.versionURL.appending(path: "\(task.name).jar")
+            destination: task.versionURL.appending(path: "\(task.name).jar"),
+            fallbackURL: fallbackURL
         )
     }
     
@@ -74,8 +77,9 @@ public class MinecraftInstaller {
         task.updateStage(.clientIndex)
         
         let url: URL = try DownloadSourceManager.shared.getAssetIndexURL(task.minecraftVersion, manifest).unwrap("无法获取 \(task.minecraftVersion.displayName) 的 assetIndex 下载 URL。")
+        let fallbackURL = OfficialDownloadSource.shared.getAssetIndexURL(task.minecraftVersion, manifest)
         let destination: URL = task.minecraftDirectory.assetsURL.appending(component: "indexes").appending(component: "\(manifest.assetIndex!.id).json")
-        try await SingleFileDownloader.download(task: task, url: url, destination: destination)
+        try await SingleFileDownloader.download(task: task, url: url, destination: destination, fallbackURL: fallbackURL)
         do {
             let data = try Data(contentsOf: destination)
             task.assetIndex = try .parse(data)
