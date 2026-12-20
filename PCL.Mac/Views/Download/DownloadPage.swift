@@ -12,7 +12,7 @@ struct DownloadPage: View {
     let back: () -> Void
     
     @State private var name: String
-    @State private var tasks: InstallTasks = .empty()
+    @State private var tasks: InstallTasks
     @State private var errorMessage: String = ""
     @State private var loader: LoaderVersion? = nil
     
@@ -20,7 +20,10 @@ struct DownloadPage: View {
         self.version = version
         self.name = version.displayName
         self.back = back
-        self.tasks.addTask(key: "minecraft", task: MinecraftInstaller.createTask(version, version.displayName, AppSettings.shared.currentMinecraftDirectory!))
+        // 先配置好任务，再写入 State，避免初始化期间的修改被 SwiftUI 丢弃
+        let installTasks = InstallTasks.empty()
+        installTasks.addTask(key: "minecraft", task: MinecraftInstaller.createTask(version, version.displayName, AppSettings.shared.currentMinecraftDirectory!))
+        _tasks = State(initialValue: installTasks)
     }
     
     var body: some View {
@@ -128,7 +131,11 @@ struct DownloadPage: View {
                             }
                         }
                         
-                        if let task = tasks.tasks["minecraft"] as? MinecraftInstallTask {
+                        guard let task = tasks.tasks["minecraft"] else {
+                            errorMessage = "创建下载任务失败，请稍后重试"
+                            return
+                        }
+                        if let task = task as? MinecraftInstallTask {
                             task.name = self.name
                             task.onComplete {
                                 DispatchQueue.main.async {
@@ -140,7 +147,7 @@ struct DownloadPage: View {
                         
                         DataManager.shared.inprogressInstallTasks = self.tasks
                         DataManager.shared.router.append(.installing(tasks: tasks))
-                        self.tasks.tasks["minecraft"]!.start()
+                        task.start()
                     }
                     .foregroundStyle(.white)
                     .padding()
