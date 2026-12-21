@@ -90,7 +90,9 @@ struct InstanceModsView: View {
                     TitlelessMyCard(index: 2) {
                         LazyVStack(spacing: 0) {
                             ForEach(mods.filter { filter($0.mod) }) { modItem in
-                                ModView(modItem: modItem)
+                                ModView(modItem: modItem) { id in
+                                    self.mods?.removeAll { $0.id == id }
+                                }
                             }
                             if mods.isEmpty {
                                 Text("你还没有安装任何模组！")
@@ -164,13 +166,18 @@ struct InstanceModsView: View {
         @ObservedObject private var state: ProjectSearchViewState = StateManager.shared.projectSearch
         @State private var isHovered: Bool = false
         @State private var isSwitching = false
+        @State private var isDeleting = false
         @State private var url: URL
+        private let id: UUID
+        private let onDelete: (UUID) -> Void
         
         private var isDisabled: Bool { url.pathExtension.lowercased() == "disabled" }
         
-        fileprivate init(modItem: ModItem) {
+        fileprivate init(modItem: ModItem, onDelete: @escaping (UUID) -> Void) {
             self.mod = modItem.mod
             self.url = modItem.url
+            self.id = modItem.id
+            self.onDelete = onDelete
         }
         
         var body: some View {
@@ -228,6 +235,17 @@ struct InstanceModsView: View {
                                 .onTapGesture {
                                     toggleDisable()
                                 }
+
+                            Image(systemName: "trash")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 16)
+                                .foregroundStyle(Color(hex: 0xFF2B00))
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    confirmDelete()
+                                }
+                                .help("删除 Mod")
                         }
                         .padding(.trailing, 4)
                     }
@@ -256,6 +274,42 @@ struct InstanceModsView: View {
             isSwitching = false
         }
         
+        private func confirmDelete() {
+            guard !isDeleting, !isSwitching else { return }
+            isDeleting = true
+
+            let displayName = mod.summary?.name ?? mod.name
+            Task {
+                let result = await PopupManager.shared.showAsync(
+                    PopupModel(
+                        .normal,
+                        "删除 Mod",
+                        "确定要删除模组 \"\(displayName)\" 吗？\n\n此操作将永久删除该 Mod 文件：\n\(url.lastPathComponent)",
+                        [
+                            PopupButtonModel(label: "取消", style: .normal),
+                            PopupButtonModel(label: "删除", style: .danger)
+                        ]
+                    )
+                )
+
+                guard result == 1 else {
+                    isDeleting = false
+                    return
+                }
+
+                do {
+                    try FileManager.default.removeItem(at: url)
+                    onDelete(id)
+                    hint("Mod \"\(displayName)\" 已删除", .finish)
+                } catch {
+                    err("删除 Mod 失败: \(error.localizedDescription)")
+                    hint("删除 Mod 失败: \(error.localizedDescription)", .critical)
+                }
+
+                isDeleting = false
+            }
+        }
+
         /// 获取未经任何处理的模组图标 Image
         private func getIconImage() -> Image {
             if let summary = mod.summary {
@@ -280,4 +334,3 @@ struct InstanceModsView: View {
         }
     }
 }
-
