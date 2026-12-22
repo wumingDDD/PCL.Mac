@@ -9,13 +9,23 @@ import Foundation
 import SwiftyJSON
 
 public enum ProjectType: String {
-    case mod, resourcepack, shader
+    case mod, resourcepack, shader, modpack
     
     public func getName() -> String {
         switch self {
         case .mod: "Mod"
         case .resourcepack: "资源包"
         case .shader: "光影包"
+        case .modpack: "整合包"
+        }
+    }
+
+    public func getURLPath() -> String {
+        switch self {
+        case .mod: "mod"
+        case .resourcepack: "resourcepack"
+        case .shader: "shader"
+        case .modpack: "modpack"
         }
     }
 }
@@ -65,6 +75,12 @@ public class ModrinthProjectSearcher {
     public func getVersion(_ version: String) async throws -> ProjectVersion {
         let json = try await Requests.get("https://api.modrinth.com/v2/version/\(version)").getJSONOrThrow()
         let summary = try await get(json["project_id"].stringValue)
+        let dependencies: [ProjectDependency]
+        if summary.type == .modpack {
+            dependencies = []
+        } else {
+            dependencies = await getDependencies(json)
+        }
         
         return .init(
             projectType: summary.type,
@@ -76,7 +92,7 @@ public class ModrinthProjectSearcher {
             updateDate: dateFormatter.date(from: json["date_published"].stringValue)!,
             gameVersions: json["game_versions"].arrayValue.map { MinecraftVersion(displayName: $0.stringValue) },
             loaders: json["loaders"].arrayValue.map { ClientBrand(rawValue: $0.stringValue) ?? .vanilla },
-            dependencies: await getDependencies(json),
+            dependencies: dependencies,
             downloadURL: json["files"].arrayValue.first!["url"].url!
         )
     }
@@ -87,6 +103,12 @@ public class ModrinthProjectSearcher {
         var versionMap: ProjectVersionMap = [:]
         
         for version in json.arrayValue {
+            let dependencies: [ProjectDependency]
+            if summary.type == .modpack {
+                dependencies = []
+            } else {
+                dependencies = await getDependencies(version)
+            }
             let version = ProjectVersion(
                 projectType: summary.type,
                 projectId: version["project_id"].stringValue,
@@ -97,17 +119,16 @@ public class ModrinthProjectSearcher {
                 updateDate: dateFormatter.date(from: version["date_published"].stringValue)!,
                 gameVersions: version["game_versions"].arrayValue.map { MinecraftVersion(displayName: $0.stringValue) },
                 loaders: version["loaders"].arrayValue.map { ClientBrand(rawValue: $0.stringValue) ?? .vanilla },
-                dependencies: await getDependencies(version),
+                dependencies: dependencies,
                 downloadURL: version["files"].arrayValue.first!["url"].url!
             )
             
+            var seenKeys = Set<ProjectPlatformKey>()
             for gameVersion in version.gameVersions {
                 for loader in version.loaders {
                     let key = ProjectPlatformKey(loader: loader, minecraftVersion: gameVersion)
-                    if versionMap[key] == nil {
-                        versionMap[key] = []
-                    }
-                    versionMap[key]!.append(version)
+                    guard seenKeys.insert(key).inserted else { continue }
+                    versionMap[key, default: []].append(version)
                 }
             }
         }

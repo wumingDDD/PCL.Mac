@@ -41,7 +41,11 @@ fileprivate struct ProjectVersionListView: View {
                         ForEach(versions) { version in
                             ProjectVersionListItem(version: version)
                                 .onTapGesture {
-                                    state.addToQueue(version)
+                                    if version.projectType == .modpack {
+                                        ModpackInstallation.confirmAndStart(version)
+                                    } else {
+                                        state.addToQueue(version)
+                                    }
                                 }
                         }
                     }
@@ -159,4 +163,3 @@ struct ProjectDownloadView: View {
         }
     }
 }
-

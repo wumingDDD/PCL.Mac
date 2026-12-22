@@ -47,10 +47,10 @@ public class ResourceInstallTask: InstallTask {
         case .mod: base.appending(path: "mods")
         case .resourcepack: base.appending(path: "resourcepacks")
         case .shader: base.appending(path: "shaderpacks")
+        case .modpack: base.appending(path: "modpacks")
         }
     }
     
     public override func getInstallStates() -> [InstallStage : InstallState] { [.resources : state] }
     public override func getTitle() -> String { "资源下载" }
 }
-

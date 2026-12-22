@@ -111,12 +111,22 @@ struct ProjectListItem: View {
                                     hint("\(summary.name) 已存在！", .critical)
                                     return
                                 }
+                                if summary.type == .modpack {
+                                    if let versionMap = try? await ModrinthProjectSearcher.shared.getVersionMap(id: summary.modId),
+                                       let version = versionMap.values.flatMap({ $0 }).max(by: { $0.updateDate < $1.updateDate }) {
+                                        ModpackInstallation.confirmAndStart(version)
+                                    } else {
+                                        hint("无法加载整合包的版本信息！", .critical)
+                                    }
+                                    return
+                                }
                                 guard let instance = DataManager.shared.defaultInstance else {
                                     hint("请先选择一个实例！", .critical)
                                     return
                                 }
+                                let loader: ClientBrand = summary.type == .mod ? instance.clientBrand : .vanilla
                                 if let versionMap = try? await ModrinthProjectSearcher.shared.getVersionMap(id: summary.modId),
-                                   let versions = versionMap[.init(loader: instance.clientBrand, minecraftVersion: instance.version)],
+                                   let versions = versionMap[.init(loader: loader, minecraftVersion: instance.version)],
                                    let version = versions.first {
                                     state.addToQueue(version)
                                 } else {
@@ -248,10 +258,11 @@ class ProjectSearchViewState: ObservableObject {
                 hint("请先选择一个实例！", .critical)
                 return
             }
+            let dependencyLoader: ClientBrand = version.projectType == .mod ? instance.clientBrand : .vanilla
             for dependency in version.dependencies {
                 if dependency.versionId == nil {
                     if let versionMap = try? await ModrinthProjectSearcher.shared.getVersionMap(id: dependency.summary.modId),
-                       let versions = versionMap[.init(loader: instance.clientBrand, minecraftVersion: instance.version)] {
+                       let versions = versionMap[.init(loader: dependencyLoader, minecraftVersion: instance.version)] {
                         pendingDownloadProjects.append(versions.first!)
                     } else {
                         err("依赖不存在: \(dependency.summary.modId)")

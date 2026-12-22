@@ -96,7 +96,7 @@ public class InstallTasks: ObservableObject, Identifiable, Hashable, Equatable {
     }
     
     public func getTasks() -> [InstallTask] {
-        let order = ["minecraft", "fabric", "forge", "neoforge", "customFile"]
+        let order = ["minecraft", "fabric", "forge", "neoforge", "modpack", "customFile"]
         return order.compactMap { tasks[$0] }
     }
     
@@ -142,7 +142,7 @@ public class MinecraftInstallTask: InstallTask {
     public let minecraftDirectory: MinecraftDirectory
     public let startTask: (MinecraftInstallTask) async throws -> Void
     public let architecture: Architecture
-    @Published private var currentState: InstallState = .inprogress
+    @Published public var currentState: InstallState = .inprogress
     
     public init(minecraftVersion: MinecraftVersion, minecraftDirectory: MinecraftDirectory, name: String, architecture: Architecture = .system, startTask: @escaping (MinecraftInstallTask) async throws -> Void) {
         self.minecraftVersion = minecraftVersion
@@ -353,6 +353,11 @@ public enum InstallStage: Int {
     case javaDownload = 4000
     case javaInstall = 4001
     
+    case modpackDownload = 5000
+    case modpackExtract = 5001
+    case modpackFiles = 5002
+    case modpackOverrides = 5003
+
     public func getDisplayName() -> String {
         switch self {
         case .before: "未启动"
@@ -370,6 +375,10 @@ public enum InstallStage: Int {
         case .end: "结束"
         case .javaDownload: "下载 Java"
         case .javaInstall: "安装 Java"
+        case .modpackDownload: "下载整合包"
+        case .modpackExtract: "解压整合包"
+        case .modpackFiles: "下载整合包文件"
+        case .modpackOverrides: "应用整合包覆盖文件"
         }
     }
 }
