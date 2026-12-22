@@ -137,6 +137,72 @@ public class ModrinthProjectSearcher {
     }
     
     public func search(type: ProjectType, query: String, version: MinecraftVersion? = nil, loader: ClientBrand? = nil, limit: Int = 40) async throws -> [ProjectSummary] {
+        guard ChineseSearchSupport.containsChinese(query), limit > 0 else {
+            return try await searchOfficial(type: type, query: query, version: version, loader: loader, limit: limit)
+        }
+
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty else {
+            return try await searchOfficial(type: type, query: query, version: version, loader: loader, limit: limit)
+        }
+
+        var results: [ProjectSummary] = []
+        var seenProjectIds = Set<String>()
+        var firstError: Error?
+        var completedRequest = false
+
+        func append(_ newResults: [ProjectSummary]) {
+            for project in newResults where seenProjectIds.insert(project.projectId).inserted {
+                results.append(project)
+            }
+        }
+
+        func search(_ searchQuery: String, limit searchLimit: Int) async {
+            do {
+                let found = try await searchOfficial(
+                    type: type,
+                    query: searchQuery,
+                    version: version,
+                    loader: loader,
+                    limit: searchLimit
+                )
+                completedRequest = true
+                append(found)
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+
+        // Common Chinese project names are translated locally first. This is
+        // far more precise than machine translation for names such as 钠 or
+        // 机械动力, and it also works when the translation service is blocked.
+        let aliases = await ChineseSearchSupport.aliasCandidates(for: trimmedQuery, type: type)
+        for (index, alias) in aliases.enumerated() where results.count < limit {
+            let aliasLimit = aliases.count == 1
+                ? limit
+                : min(limit, index == 0 ? max(10, limit / 2) : 8)
+            await search(alias, limit: aliasLimit)
+        }
+
+        if results.count < limit, let translatedQuery = await ChineseSearchSupport.translate(trimmedQuery) {
+            await search(translatedQuery, limit: min(limit, 20))
+        }
+
+        // Keep whatever the original Chinese query finds as well, especially
+        // projects that already use Chinese titles or descriptions.
+        if results.count < limit {
+            await search(trimmedQuery, limit: limit)
+        }
+
+        guard completedRequest || !results.isEmpty else {
+            throw firstError ?? NSError(domain: "ModrinthProjectSearcher", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "中文搜索失败"
+            ])
+        }
+        return Array(results.prefix(limit))
+    }
+
+    private func searchOfficial(type: ProjectType, query: String, version: MinecraftVersion?, loader: ClientBrand?, limit: Int) async throws -> [ProjectSummary] {
         var facets = [
             ["project_type:\(type)"],
         ]
